@@ -22,6 +22,12 @@ describe("parseLoopDuration", () => {
     expect(parseLoopDuration(other, "https://loopcommunity.com/songs/o-holy-night-by-the-worship-initiative-1863")).toBe(367);
   });
 
+  it("reads links with a locale in the path", () => {
+    const html = page(track("way-maker-by-loop-community-14095", 301.2));
+    expect(parseLoopDuration(html, "https://loopcommunity.com/en-us/multitracks/way-maker-by-loop-community-14095")).toBe(301);
+    expect(parseLoopDuration(html, "https://loopcommunity.com/en-us/search?q=Way+Maker")).toBeNull();
+  });
+
   it("gives up rather than guess a different song", () => {
     const html = page(track("way-maker-by-leeland-1", 300));
     expect(parseLoopDuration(html, "https://loopcommunity.com/songs/great-are-you-lord-by-all-sons-and-daughters-2")).toBeNull();

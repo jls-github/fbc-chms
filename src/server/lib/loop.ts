@@ -20,8 +20,10 @@ export function slugFromLoopUrl(url: string): string | null {
   try {
     const u = new URL(url);
     if (!/(^|\.)loopcommunity\.com$/.test(u.hostname)) return null;
+    // /songs/<slug> or /multitracks/<slug>, maybe after a locale (/en-us/…).
     const parts = u.pathname.split("/").filter(Boolean);
-    return parts.length >= 2 && (parts[0] === "songs" || parts[0] === "multitracks") ? parts[parts.length - 1]! : null;
+    const at = parts.findIndex((p) => p === "songs" || p === "multitracks");
+    return at >= 0 && parts[at + 1] ? decodeURIComponent(parts[at + 1]!) : null;
   } catch {
     return null;
   }

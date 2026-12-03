@@ -40,7 +40,15 @@ export async function createTestContext() {
       return { id: "1234", name: "FBC Enumclaw", link: "https://www.facebook.com/1234", dataAccessExpiresAt: null };
     },
   };
-  const app = createApp({ db, mailer: async (m) => void mail.push(m), scrapeSermons: async () => sermons, facebook });
+  /** Song lengths the fake Loop knows, by link. */
+  const loopLengths = new Map<string, number>();
+  const app = createApp({
+    db,
+    mailer: async (m) => void mail.push(m),
+    scrapeSermons: async () => sermons,
+    facebook,
+    loopLength: async (url) => loopLengths.get(url) ?? null,
+  });
 
   async function reset() {
     await flushUsage();
@@ -51,6 +59,7 @@ export async function createTestContext() {
     resetSermonCache();
     resetFacebookCache();
     fb.published.length = 0;
+    loopLengths.clear();
     fb.fail = null;
     sermons.length = 0;
     memberAppLimits.reset();
@@ -108,5 +117,5 @@ export async function createTestContext() {
     };
   }
 
-  return { app, db, mail, sermons, fb, facebook, reset, createUser, signIn, client, close: () => pglite.close() };
+  return { app, db, mail, sermons, fb, facebook, loopLengths, reset, createUser, signIn, client, close: () => pglite.close() };
 }

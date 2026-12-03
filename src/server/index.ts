@@ -4,6 +4,7 @@ import { createApp } from "./app";
 import { connect } from "./db/client";
 import { env } from "./env";
 import { facebookFromEnv, startFacebookSchedule } from "./lib/facebook";
+import { fetchLoopLength } from "./lib/loop";
 import { createMailer } from "./lib/mailer";
 import { startServingReminders } from "./lib/services";
 import { rollUpUsage } from "./lib/usage";
@@ -15,7 +16,7 @@ if (process.env.MIGRATE_ON_BOOT !== "false") {
   console.info("Database migrations are up to date.");
 }
 
-const deps = { db: database.db, mailer: createMailer(), facebook: facebookFromEnv() };
+const deps = { db: database.db, mailer: createMailer(), facebook: facebookFromEnv(), loopLength: fetchLoopLength };
 const app = createApp(
   deps,
   {

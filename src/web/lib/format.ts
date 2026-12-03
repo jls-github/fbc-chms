@@ -76,3 +76,16 @@ export function addMinutes(hhmm: string, minutes: number) {
   const total = (((h * 60 + m + minutes) % 1440) + 1440) % 1440;
   return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
 }
+
+/** "6:07" from a length in seconds. */
+export const formatLength = (seconds: number | null | undefined) =>
+  seconds ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}` : "";
+
+/** Seconds from "6:07" or "6" (minutes); null when blank, NaN when unreadable. */
+export function parseLength(text: string): number | null {
+  const t = text.trim();
+  if (!t) return null;
+  const m = /^(\d{1,3})(?::(\d{1,2}))?$/.exec(t);
+  if (!m || (m[2] !== undefined && Number(m[2]) > 59)) return Number.NaN;
+  return Number(m[1]) * 60 + Number(m[2] ?? 0);
+}

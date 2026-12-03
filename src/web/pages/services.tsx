@@ -47,7 +47,7 @@ import {
 } from "../components/ui";
 import { errorMessage } from "../lib/api";
 import { useForm } from "../lib/form";
-import { addMinutes, formatClock, formatDay, fullName, pluralize, sinceLabel, todayIso } from "../lib/format";
+import { addMinutes, formatClock, formatDay, formatLength, fullName, pluralize, sinceLabel, todayIso } from "../lib/format";
 import { useBatchServices, useCreateService, useMembers, useService, useServiceActions, useServices, useSongs, useTeams, useTemplates } from "../lib/queries";
 import { SongLinks } from "./songs";
 
@@ -405,6 +405,7 @@ function SongPicker({ value, onChange }: { value: number | null; onChange: (song
             </span>
             <span className="shrink-0 text-right text-xs text-zinc-500">
               {s.defaultKey && <span className="mr-2 font-medium text-zinc-700 dark:text-zinc-300">{s.defaultKey}</span>}
+              {s.durationSeconds && <span className="mr-2 tabular-nums">{formatLength(s.durationSeconds)}</span>}
               {s.nextUse ? `Planned ${formatDay(s.nextUse, { month: "short", day: "numeric" })}` : s.lastUsed ? sinceLabel(s.lastUsed) : "Never sung"}
             </span>
           </li>
@@ -488,7 +489,16 @@ export function ItemDialog({
           <div className="sm:col-span-6">
             <SongPicker
               value={d.songId}
-              onChange={(s) => setD((x) => ({ ...x, songId: s?.id ?? null, title: s?.title ?? x.title, songKey: s ? (s.defaultKey ?? "") : x.songKey }))}
+              onChange={(s) =>
+                setD((x) => ({
+                  ...x,
+                  songId: s?.id ?? null,
+                  title: s?.title ?? x.title,
+                  songKey: s ? (s.defaultKey ?? "") : x.songKey,
+                  // The song's length, rounded up to the next minute.
+                  durationMinutes: s?.durationSeconds ? String(Math.ceil(s.durationSeconds / 60)) : x.durationMinutes,
+                }))
+              }
             />
           </div>
         )}

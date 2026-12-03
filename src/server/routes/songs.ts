@@ -1,10 +1,11 @@
 import { createRoute } from "@hono/zod-openapi";
-import { and, asc, desc, eq, ilike, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { IdParam, Song, SongImportInput, SongImportResult, SongInput, SongListQuery, SongPatch, SongUse } from "@shared/schemas";
 import type { Db } from "../db/client";
 import { serviceItems, services, songs } from "../db/schema";
 import { notFound } from "../lib/errors";
+import type { LoopLength } from "../lib/loop";
 import { authErrors, jsonBody, jsonContent, noContent, notFoundError, security, validationError } from "../lib/openapi";
 import { createRouter } from "../lib/router";
 import { serializeSong, songUsage } from "../lib/services";
@@ -67,6 +68,34 @@ export async function importSongs(db: Db, input: z.output<typeof SongImportInput
   return result;
 }
 
+/**
+ * Reads lengths from Loop for songs with a Loop link: those missing one, or all
+ * of them with `all`. One page at a time, to go easy on Loop. Returns how many
+ * songs got a length.
+ */
+export async function fillSongLengths(db: Db, lookup: LoopLength, opts: { ids?: number[]; all?: boolean } = {}) {
+  if (opts.ids && opts.ids.length === 0) return 0;
+  const rows = await db
+    .select({ id: songs.id, loopUrl: songs.loopUrl })
+    .from(songs)
+    .where(and(isNotNull(songs.loopUrl), opts.all ? undefined : isNull(songs.durationSeconds), opts.ids ? inArray(songs.id, opts.ids) : undefined));
+  let filled = 0;
+  for (const row of rows) {
+    const seconds = await lookup(row.loopUrl!);
+    if (seconds) {
+      await db.update(songs).set({ durationSeconds: seconds }).where(eq(songs.id, row.id));
+      filled++;
+    }
+  }
+  return filled;
+}
+
+/** Looks up a length for a song whose Loop link was just set, unless a length was given. */
+async function lengthFromLoop(lookup: LoopLength | undefined, input: { loopUrl?: string | null; durationSeconds?: number | null }) {
+  if (!lookup || !input.loopUrl || input.durationSeconds != null) return undefined;
+  return (await lookup(input.loopUrl)) ?? undefined;
+}
+
 export const songRoutes = createRouter()
   .openapi(
     createRoute({
@@ -108,9 +137,10 @@ export const songRoutes = createRouter()
     }),
     async (c) => {
       const input = c.req.valid("json");
+      const durationSeconds = (await lengthFromLoop(c.var.deps.loopLength, input)) ?? input.durationSeconds ?? null;
       const [row] = await c.var.deps.db
         .insert(songs)
-        .values({ ...input, ccliNumber: normalizeCcli(input.ccliNumber) })
+        .values({ ...input, durationSeconds, ccliNumber: normalizeCcli(input.ccliNumber) })
         .returning({ id: songs.id });
       return c.json({ song: await load(c.var.deps.db, row!.id) }, 201);
     },
@@ -126,7 +156,17 @@ export const songRoutes = createRouter()
       request: jsonBody(SongImportInput),
       responses: { 200: jsonContent(SongImportResult), ...authErrors, ...validationError },
     }),
-    async (c) => c.json(await importSongs(c.var.deps.db, c.req.valid("json")), 200),
+    async (c) => {
+      const { db, loopLength } = c.var.deps;
+      const input = c.req.valid("json");
+      const result = await importSongs(db, input);
+      // Lengths come from Loop one page at a time, so they fill in after the response.
+      if (!input.dryRun && loopLength) {
+        const ids = result.rows.flatMap((r) => (r.songId ? [r.songId] : []));
+        void fillSongLengths(db, loopLength, { ids }).catch((err) => console.error("Song lengths from Loop failed", err));
+      }
+      return c.json(result, 200);
+    },
   )
   .openapi(
     createRoute({
@@ -167,7 +207,15 @@ export const songRoutes = createRouter()
       const input = c.req.valid("json");
       const { db } = c.var.deps;
       if (Object.keys(input).length) {
-        const values = "ccliNumber" in input ? { ...input, ccliNumber: normalizeCcli(input.ccliNumber) } : input;
+        const values = "ccliNumber" in input ? { ...input, ccliNumber: normalizeCcli(input.ccliNumber) } : { ...input };
+        // A new Loop link brings its length along (unless a length was given too).
+        if (input.loopUrl && !("durationSeconds" in input)) {
+          const [current] = await db.select({ loopUrl: songs.loopUrl }).from(songs).where(eq(songs.id, id));
+          if (current && current.loopUrl !== input.loopUrl) {
+            const seconds = await lengthFromLoop(c.var.deps.loopLength, input);
+            if (seconds) values.durationSeconds = seconds;
+          }
+        }
         const updated = await db.update(songs).set(values).where(eq(songs.id, id)).returning({ id: songs.id });
         if (updated.length === 0) throw notFound("Song");
       }

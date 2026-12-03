@@ -23,7 +23,7 @@ import {
 } from "../components/ui";
 import { errorMessage } from "../lib/api";
 import { useForm } from "../lib/form";
-import { formatDay, pluralize, sinceLabel } from "../lib/format";
+import { formatDay, formatLength, parseLength, pluralize, sinceLabel } from "../lib/format";
 import { useDeleteSong, useImportSongs, useSaveSong, useSong, useSongs } from "../lib/queries";
 
 const link = "inline-flex items-center gap-1 text-[13px] font-medium text-brand-700 hover:underline dark:text-brand-300";
@@ -63,14 +63,21 @@ function SongDialog({ song, open, onClose }: { song?: Song; open: boolean; onClo
     lyricsUrl: song?.lyricsUrl ?? "",
     youtubeUrl: song?.youtubeUrl ?? "",
     loopUrl: song?.loopUrl ?? "",
+    length: formatLength(song?.durationSeconds),
     notes: song?.notes ?? "",
   });
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     void form.handle(async () => {
-      const { themes, bpm, ...rest } = form.values;
+      const { themes, bpm, length, ...rest } = form.values;
+      const seconds = parseLength(length);
+      if (Number.isNaN(seconds)) throw new Error("Length should look like 4:35.");
+      // Left blank (or untouched while the Loop link changed), the server reads it from Loop.
+      const loopChanged = rest.loopUrl.trim() !== (song?.loopUrl ?? "");
+      const keepLookup = seconds === null || (loopChanged && length === formatLength(song?.durationSeconds));
       const saved = await save.mutateAsync({
         ...rest,
+        ...(keepLookup ? {} : { durationSeconds: seconds }),
         bpm: bpm ? Number(bpm) : null,
         themes: themes
           .split(",")
@@ -114,6 +121,9 @@ function SongDialog({ song, open, onClose }: { song?: Song; open: boolean; onClo
         </Field>
         <Field label="BPM" htmlFor="bpm" error={form.errors.bpm} className="sm:col-span-2">
           <Input {...form.bind("bpm")} inputMode="numeric" />
+        </Field>
+        <Field label="Length" htmlFor="length" error={form.errors.length} hint="Filled in from the Loop link when left blank" className="sm:col-span-2">
+          <Input {...form.bind("length")} placeholder="4:35" />
         </Field>
         <Field label="Chord chart link" htmlFor="chartUrl" error={form.errors.chartUrl} className="sm:col-span-6">
           <Input {...form.bind("chartUrl")} placeholder="https://" />
@@ -443,6 +453,7 @@ export function SongPage() {
               ["Key", song.defaultKey],
               ["CCLI #", song.ccliNumber],
               ["BPM", song.bpm],
+              ["Length", formatLength(song.durationSeconds)],
               ["Themes", song.themes.join(", ")],
             ].map(([label, value]) => (
               <div key={label as string} className="flex justify-between gap-3 px-5 py-2.5">

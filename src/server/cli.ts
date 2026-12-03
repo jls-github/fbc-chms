@@ -7,6 +7,8 @@
  *   create-user --email E --password P [--name N] [--role admin|staff]
  *   import-songs <songs.csv> [--commit]    Add/update the song library from a spreadsheet (CSV or TSV);
  *                                            previews unless --commit. Matches by CCLI #, then title.
+ *   song-lengths [--all]                     Read song lengths from their Loop Community links (missing ones,
+ *                                            or every song with --all)
  *   import-rails <production.sqlite3> [--replace]
  *                                            Copy data from the old Rails app's SQLite database
  */
@@ -74,6 +76,19 @@ try {
       const result = await importSongs(database.db, { rows, dryRun: !values.commit });
       console.info(`${values.commit ? "Imported" : "Would import"}: ${result.created} new, ${result.updated} updated.`);
       if (!values.commit) console.info("Nothing was saved. Run again with --commit to import.");
+      else {
+        const { fillSongLengths } = await import("./routes/songs");
+        const { fetchLoopLength } = await import("./lib/loop");
+        console.info(`Song lengths from Loop: ${await fillSongLengths(database.db, fetchLoopLength)} filled in.`);
+      }
+      break;
+    }
+    case "song-lengths": {
+      const { values } = parseArgs({ args: rest, options: { all: { type: "boolean" } } });
+      const { fillSongLengths } = await import("./routes/songs");
+      const { fetchLoopLength } = await import("./lib/loop");
+      await database.migrate();
+      console.info(`Song lengths from Loop: ${await fillSongLengths(database.db, fetchLoopLength, { all: values.all })} filled in.`);
       break;
     }
     case "import-rails": {

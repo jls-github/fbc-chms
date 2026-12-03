@@ -78,6 +78,13 @@
       "when": 1796332079291,
       "tag": "0010_song_loop_url",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796339911025,
+      "tag": "0011_song_duration",
+      "breakpoints": true
     }
   ]
 }

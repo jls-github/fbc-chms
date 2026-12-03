@@ -441,6 +441,8 @@ export const songs = pgTable(
     lyricsUrl: text("lyrics_url"),
     youtubeUrl: text("youtube_url"),
     loopUrl: text("loop_url"),
+    /** Length of the recording we use, in seconds (read from the Loop link). */
+    durationSeconds: integer("duration_seconds"),
     notes: text("notes"),
     archived: boolean("archived").notNull().default(false),
     ...timestamps,

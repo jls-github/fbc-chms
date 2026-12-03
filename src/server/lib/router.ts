@@ -1,6 +1,7 @@
 import { OpenAPIHono } from "@hono/zod-openapi";
 import type { Db } from "../db/client";
 import type { FacebookClient } from "./facebook";
+import type { LoopLength } from "./loop";
 import type { Mailer } from "./mailer";
 import type { SessionKind, UserRole, UserStatus } from "@shared/constants";
 import type { Sermon } from "@shared/schemas";
@@ -12,6 +13,8 @@ export type AppDeps = {
   scrapeSermons?: () => Promise<Sermon[]>;
   /** The church's Facebook Page, when FACEBOOK_PAGE_ID / FACEBOOK_PAGE_TOKEN are set (tests pass a fake). */
   facebook?: FacebookClient;
+  /** Reads a song's length from its Loop Community link (Loop's website by default; tests pass a fake). */
+  loopLength?: LoopLength;
 };
 
 export type AuthUser = {

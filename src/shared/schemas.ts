@@ -891,6 +891,14 @@ export const SongInput = z.object({
   youtubeUrl: optionalUrl,
   /** Loop Community multitrack page (or a Loop search) for this song. */
   loopUrl: optionalUrl,
+  /** Length in seconds. Left out, it's read from the Loop link when there is one. */
+  durationSeconds: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(60 * 60)
+    .nullish()
+    .or(z.literal("").transform(() => null)),
   notes: optionalText(5000),
   archived: z.boolean().default(false),
 });
@@ -912,6 +920,7 @@ export const Song = z
     lyricsUrl: z.string().nullable(),
     youtubeUrl: z.string().nullable(),
     loopUrl: z.string().nullable(),
+    durationSeconds: z.number().nullable(),
     notes: z.string().nullable(),
     archived: z.boolean(),
     /** Most recent service date on or before today that used this song. */
@@ -1066,6 +1075,7 @@ export const ServiceItem = z
         lyricsUrl: z.string().nullable(),
         youtubeUrl: z.string().nullable(),
         loopUrl: z.string().nullable(),
+        durationSeconds: z.number().nullable(),
       })
       .nullable(),
     songKey: z.string().nullable(),

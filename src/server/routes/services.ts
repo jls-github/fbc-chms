@@ -22,6 +22,7 @@ import {
 import type { Db } from "../db/client";
 import { members, serviceAssignments, serviceItems, services, serviceTemplates, songs, teams } from "../db/schema";
 import { ApiError, notFound } from "../lib/errors";
+import { songMinutes } from "../lib/loop";
 import { authErrors, jsonBody, jsonContent, noContent, notFoundError, security, validationError } from "../lib/openapi";
 import { createRouter, type AppDeps } from "../lib/router";
 import {
@@ -61,25 +62,38 @@ async function assertService(db: Db, id: number) {
 
 // ------------------------------------------------- shared with the member app
 
+/** A song's planned minutes (its length rounded up), for an item that picks it without giving minutes. */
+async function songLengthMinutes(db: Db, songId: number | null | undefined) {
+  if (!songId) return null;
+  const [song] = await db.select({ seconds: songs.durationSeconds }).from(songs).where(eq(songs.id, songId));
+  return songMinutes(song?.seconds);
+}
+
 export async function addItem(db: Db, serviceId: number, input: z.output<typeof ServiceItemInput>) {
   await assertService(db, serviceId);
   await assertExists(db, teams, input.teamId, "team");
   await assertExists(db, members, input.responsibleMemberId, "member");
   await assertExists(db, songs, input.songId, "song");
+  const durationMinutes = input.durationMinutes ?? (await songLengthMinutes(db, input.songId));
   const [row] = await db.select({ max: max(serviceItems.position) }).from(serviceItems).where(eq(serviceItems.serviceId, serviceId));
-  await db.insert(serviceItems).values({ ...input, serviceId, position: (row?.max ?? -1) + 1 });
+  await db.insert(serviceItems).values({ ...input, durationMinutes, serviceId, position: (row?.max ?? -1) + 1 });
 }
 
 export async function updateItem(db: Db, serviceId: number, itemId: number, input: z.output<typeof ServiceItemPatch>) {
   await assertExists(db, teams, input.teamId, "team");
   await assertExists(db, members, input.responsibleMemberId, "member");
   await assertExists(db, songs, input.songId, "song");
-  // Picking a song fills in its title (and key) unless they were given too.
+  // Picking a song fills in its title (and key) unless they were given too,
+  // and its minutes from the song's length unless minutes were given.
   const values = { ...input };
   if (input.songId && !input.title) {
     const [song] = await db.select().from(songs).where(eq(songs.id, input.songId));
     values.title = song!.title;
     if (input.songKey === undefined) values.songKey = song!.defaultKey;
+  }
+  if (input.songId && input.durationMinutes == null) {
+    const minutes = await songLengthMinutes(db, input.songId);
+    if (minutes) values.durationMinutes = minutes;
   }
   if (Object.keys(values).length === 0) return;
   const updated = await db

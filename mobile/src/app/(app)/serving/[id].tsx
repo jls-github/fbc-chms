@@ -75,6 +75,7 @@ function ItemRow({ item, at, serviceId }: { item: Item; at: string | null; servi
         ["Chart", item.song.chartUrl],
         ["Lyrics", item.song.lyricsUrl],
         ["Listen", item.song.youtubeUrl],
+        ["Loop track", item.song.loopUrl],
       ].filter(([, url]) => url) as [string, string][])
     : [];
   return (

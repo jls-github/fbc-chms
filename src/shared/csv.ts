@@ -36,7 +36,7 @@ export function parseCsv(text: string): string[][] {
   return rows.filter((r) => r.some((c) => c.trim() !== ""));
 }
 
-export const SONG_FIELDS = ["title", "author", "ccliNumber", "defaultKey", "bpm", "themes", "chartUrl", "lyricsUrl", "youtubeUrl", "notes"] as const;
+export const SONG_FIELDS = ["title", "author", "ccliNumber", "defaultKey", "bpm", "themes", "chartUrl", "lyricsUrl", "youtubeUrl", "loopUrl", "notes"] as const;
 export type SongField = (typeof SONG_FIELDS)[number];
 
 export const SONG_FIELD_LABELS: Record<SongField, string> = {
@@ -49,6 +49,7 @@ export const SONG_FIELD_LABELS: Record<SongField, string> = {
   chartUrl: "Chord chart link",
   lyricsUrl: "Lyrics link",
   youtubeUrl: "YouTube link",
+  loopUrl: "Loop Community link",
   notes: "Notes",
 };
 
@@ -59,6 +60,7 @@ const GUESSES: [SongField, RegExp][] = [
   ["defaultKey", /^(default |original |our )?key$/],
   ["bpm", /bpm|tempo/],
   ["themes", /theme|tag|topic|categor/],
+  ["loopUrl", /loop/],
   ["chartUrl", /chart|chord|sheet/],
   ["lyricsUrl", /lyric/],
   ["youtubeUrl", /youtube|video|listen|reference/],
@@ -87,6 +89,7 @@ export type SongRow = {
   chartUrl: string | null;
   lyricsUrl: string | null;
   youtubeUrl: string | null;
+  loopUrl: string | null;
   notes: string | null;
 };
 
@@ -115,6 +118,7 @@ export function songRowsFromTable(rows: string[][], columns: (SongField | null)[
         chartUrl: asUrl(get("chartUrl")),
         lyricsUrl: asUrl(get("lyricsUrl")),
         youtubeUrl: asUrl(get("youtubeUrl")),
+        loopUrl: asUrl(get("loopUrl")),
         notes: get("notes").slice(0, 5000) || null,
       };
     })

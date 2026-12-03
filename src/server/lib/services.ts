@@ -86,6 +86,7 @@ export function serializeSong(s: SongRow, usage?: Usage): Song {
     chartUrl: s.chartUrl,
     lyricsUrl: s.lyricsUrl,
     youtubeUrl: s.youtubeUrl,
+    loopUrl: s.loopUrl,
     notes: s.notes,
     archived: s.archived,
     lastUsed: usage?.lastUsed ?? null,
@@ -121,6 +122,7 @@ export function serializeItem(i: ItemRow): ServiceItem {
           chartUrl: i.song.chartUrl,
           lyricsUrl: i.song.lyricsUrl,
           youtubeUrl: i.song.youtubeUrl,
+          loopUrl: i.song.loopUrl,
         }
       : null,
     songKey: i.songKey,

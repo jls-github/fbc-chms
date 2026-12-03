@@ -59,3 +59,24 @@ export type UserStatus = (typeof USER_STATUSES)[number];
  */
 export const SESSION_KINDS = ["web", "api", "kiosk"] as const;
 export type SessionKind = (typeof SESSION_KINDS)[number];
+
+// ---------------------------------------------------------------------------
+// Service planning & volunteer scheduling
+// ---------------------------------------------------------------------------
+
+/** header: a section divider ("Worship", "Response") · item: anything else · song: linked to the song library. */
+export const SERVICE_ITEM_KINDS = ["header", "item", "song"] as const;
+export type ServiceItemKind = (typeof SERVICE_ITEM_KINDS)[number];
+
+/** Volunteers aren't asked to confirm until a service is published. */
+export const SERVICE_STATUSES = ["draft", "published"] as const;
+export type ServiceStatus = (typeof SERVICE_STATUSES)[number];
+
+export const ASSIGNMENT_STATUSES = ["pending", "accepted", "declined"] as const;
+export type AssignmentStatus = (typeof ASSIGNMENT_STATUSES)[number];
+
+export const ASSIGNMENT_STATUS_LABELS: Record<AssignmentStatus, string> = {
+  pending: "Waiting",
+  accepted: "Confirmed",
+  declined: "Can't make it",
+};

@@ -10,6 +10,7 @@ import type { Mail } from "../src/server/lib/mailer";
 import { authLimiter } from "../src/server/routes/auth";
 import { leaderReportLimits } from "../src/server/routes/report-links";
 import { memberAppLimits } from "../src/server/routes/member-app";
+import { servingLimits } from "../src/server/routes/serving";
 import { resetSigningCache } from "../src/server/lib/signing";
 import { flushUsage, resetUsageCaches } from "../src/server/lib/usage";
 import { resetSermonCache } from "../src/server/lib/sermons";
@@ -53,10 +54,11 @@ export async function createTestContext() {
     fb.fail = null;
     sermons.length = 0;
     memberAppLimits.reset();
+    servingLimits.reset();
     mail.length = 0;
     await db.execute(
       sql.raw(
-        "truncate facebook_posts, usage_counters, usage_actives, usage_active_totals, chat_reads, chat_messages, app_settings, family_photos, checkins, report_links, attendance_reports, team_memberships, group_memberships, teams, groups, members, families, password_resets, sessions, users restart identity cascade",
+        "truncate blockouts, service_assignments, service_items, services, service_template_positions, service_template_items, service_templates, songs, facebook_posts, usage_counters, usage_actives, usage_active_totals, chat_reads, chat_messages, app_settings, family_photos, checkins, report_links, attendance_reports, team_memberships, group_memberships, teams, groups, members, families, password_resets, sessions, users restart identity cascade",
       ),
     );
   }

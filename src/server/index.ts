@@ -5,6 +5,7 @@ import { connect } from "./db/client";
 import { env } from "./env";
 import { facebookFromEnv, startFacebookSchedule } from "./lib/facebook";
 import { createMailer } from "./lib/mailer";
+import { startServingReminders } from "./lib/services";
 import { rollUpUsage } from "./lib/usage";
 
 const database = connect(env.databaseUrl);
@@ -35,6 +36,9 @@ setInterval(rollUp, 60 * 60 * 1000).unref();
 
 // Monday-morning sermon posts to the church's Facebook Page (lib/facebook.ts).
 startFacebookSchedule(deps);
+
+// Midweek "see you Sunday" / "can you still serve?" emails (lib/services.ts).
+startServingReminders(deps);
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {

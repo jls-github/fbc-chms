@@ -5,10 +5,13 @@
  */
 import { z } from "zod";
 import {
+  ASSIGNMENT_STATUSES,
   ATTENDANCE_EVENT_TYPES,
   ATTENDANCE_SOURCES,
   LINK_REPORT_EVENT_TYPES,
   MEMBER_STATUSES,
+  SERVICE_ITEM_KINDS,
+  SERVICE_STATUSES,
   SESSION_KINDS,
   STAFF_ROLES,
   USER_ROLES,
@@ -842,3 +845,382 @@ export const FacebookSettingsInput = z
   .meta({ id: "FacebookSettingsInput" });
 
 export const FacebookSkipInput = z.object({ skip: z.boolean() }).meta({ id: "FacebookSkipInput" });
+
+// ---------------------------------------------------------------------------
+// Songs, service plans & volunteer scheduling
+// ---------------------------------------------------------------------------
+
+const optionalUrl = z
+  .union([z.string().trim().url("Enter a full web address (https://…)").max(1000), z.literal("")])
+  .nullish()
+  .transform((v) => (v ? v : null));
+
+/** HH:MM (24-hour), church-local. */
+const clockTime = z
+  .union([z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use the format HH:MM"), z.literal("")])
+  .nullish()
+  .transform((v) => (v ? v : null));
+
+const optionalMinutes = z.coerce
+  .number()
+  .int()
+  .min(0)
+  .max(600)
+  .nullish()
+  .or(z.literal("").transform(() => null))
+  .transform((v) => v ?? null);
+
+const TeamRef = z.object({ id: z.number(), name: z.string() }).meta({ id: "TeamRef" });
+
+export const SongInput = z.object({
+  title: requiredText("Title"),
+  author: optionalText(255),
+  ccliNumber: optionalText(20),
+  defaultKey: optionalText(20),
+  bpm: z.coerce
+    .number()
+    .int()
+    .min(20)
+    .max(300)
+    .nullish()
+    .or(z.literal("").transform(() => null))
+    .transform((v) => v ?? null),
+  themes: z.array(z.string().trim().min(1).max(50)).max(20).default([]),
+  chartUrl: optionalUrl,
+  lyricsUrl: optionalUrl,
+  youtubeUrl: optionalUrl,
+  notes: optionalText(5000),
+  archived: z.boolean().default(false),
+});
+export type SongInput = z.input<typeof SongInput>;
+
+/** Partial updates: no defaults, so leaving a field out never changes it. */
+export const SongPatch = SongInput.extend({ themes: SongInput.shape.themes.removeDefault(), archived: z.boolean() }).partial();
+
+export const Song = z
+  .object({
+    id: z.number(),
+    title: z.string(),
+    author: z.string().nullable(),
+    ccliNumber: z.string().nullable(),
+    defaultKey: z.string().nullable(),
+    bpm: z.number().nullable(),
+    themes: z.array(z.string()),
+    chartUrl: z.string().nullable(),
+    lyricsUrl: z.string().nullable(),
+    youtubeUrl: z.string().nullable(),
+    notes: z.string().nullable(),
+    archived: z.boolean(),
+    /** Most recent service date on or before today that used this song. */
+    lastUsed: z.string().nullable(),
+    /** Next scheduled service date after today that uses this song. */
+    nextUse: z.string().nullable(),
+    /** Services in the past 12 months that used it. */
+    timesUsed: z.number(),
+    ...timestamps,
+  })
+  .meta({ id: "Song" });
+export type Song = z.infer<typeof Song>;
+
+export const SongListQuery = z.object({
+  q: z.string().trim().max(100).optional(),
+  archived: z.enum(["true", "false", "all"]).default("false"),
+});
+
+export const SongUse = z.object({ serviceId: z.number(), date: z.string(), title: z.string(), key: z.string().nullable() }).meta({ id: "SongUse" });
+export type SongUse = z.infer<typeof SongUse>;
+
+export const SongImportInput = z.object({
+  rows: z.array(SongInput.omit({ archived: true })).min(1).max(2000),
+  /** Preview only: report what would happen and change nothing. */
+  dryRun: z.boolean().default(true),
+});
+export type SongImportInput = z.input<typeof SongImportInput>;
+
+export const SongImportResult = z
+  .object({
+    created: z.number(),
+    updated: z.number(),
+    rows: z.array(z.object({ title: z.string(), action: z.enum(["create", "update"]), songId: z.number().nullable() })),
+  })
+  .meta({ id: "SongImportResult" });
+export type SongImportResult = z.infer<typeof SongImportResult>;
+
+// ----------------------------------------------------------------- templates
+
+const itemShape = {
+  kind: z.enum(SERVICE_ITEM_KINDS).default("item"),
+  title: requiredText("Title", 200),
+  durationMinutes: optionalMinutes,
+  teamId: optionalId,
+  responsibleText: optionalText(100),
+  notes: optionalText(5000),
+};
+
+export const TemplateItemInput = z.object({ ...itemShape, defaultMemberId: optionalId });
+export type TemplateItemInput = z.input<typeof TemplateItemInput>;
+
+export const TemplatePositionInput = z.object({
+  teamId: optionalId,
+  name: requiredText("Position", 100),
+  quantity: z.coerce.number().int().min(1).max(50).default(1),
+});
+export type TemplatePositionInput = z.input<typeof TemplatePositionInput>;
+
+export const ServiceTemplateInput = z.object({
+  name: requiredText("Name", 100),
+  defaultTime: clockTime,
+  description: optionalText(2000),
+  /** When given, replaces the template's whole order of service (in this order). */
+  items: z.array(TemplateItemInput).max(100).optional(),
+  /** When given, replaces the template's volunteer positions (in this order). */
+  positions: z.array(TemplatePositionInput).max(100).optional(),
+});
+export type ServiceTemplateInput = z.input<typeof ServiceTemplateInput>;
+
+export const ServiceTemplate = z
+  .object({
+    id: z.number(),
+    name: z.string(),
+    defaultTime: z.string().nullable(),
+    description: z.string().nullable(),
+    items: z.array(
+      z.object({
+        id: z.number(),
+        kind: z.enum(SERVICE_ITEM_KINDS),
+        title: z.string(),
+        durationMinutes: z.number().nullable(),
+        team: TeamRef.nullable(),
+        defaultMember: PersonRef.nullable(),
+        responsibleText: z.string().nullable(),
+        notes: z.string().nullable(),
+      }),
+    ),
+    positions: z.array(z.object({ id: z.number(), team: TeamRef.nullable(), name: z.string(), quantity: z.number() })),
+    ...timestamps,
+  })
+  .meta({ id: "ServiceTemplate" });
+export type ServiceTemplate = z.infer<typeof ServiceTemplate>;
+
+// ------------------------------------------------------------------ services
+
+export const ServiceInput = z.object({
+  date: isoDate,
+  time: clockTime,
+  title: optionalText(100),
+  templateId: optionalId,
+  sermonTitle: optionalText(200),
+  scripture: optionalText(200),
+  seriesName: optionalText(200),
+  notes: optionalText(5000),
+});
+export type ServiceInput = z.input<typeof ServiceInput>;
+
+export const ServicePatch = ServiceInput.omit({ templateId: true }).partial();
+
+export const ServiceBatchInput = z
+  .object({
+    templateId: z.number().int().positive(),
+    from: isoDate,
+    through: isoDate,
+    /** 0 = Sunday. */
+    weekday: z.number().int().min(0).max(6).default(0),
+  })
+  .refine((v) => v.through >= v.from, { message: "The end date must be after the start date", path: ["through"] });
+
+export const ServiceListQuery = z.object({ from: isoDate.optional(), to: isoDate.optional(), teamId: z.coerce.number().int().positive().optional() });
+
+export const ServiceItemInput = z.object({
+  ...itemShape,
+  responsibleMemberId: optionalId,
+  songId: optionalId,
+  songKey: optionalText(20),
+});
+export type ServiceItemInput = z.input<typeof ServiceItemInput>;
+
+export const ServiceItemPatch = ServiceItemInput.extend({ kind: z.enum(SERVICE_ITEM_KINDS) }).partial();
+
+export const ReorderInput = z.object({ ids: z.array(z.number().int().positive()).max(200) });
+
+export const ServiceItem = z
+  .object({
+    id: z.number(),
+    position: z.number(),
+    kind: z.enum(SERVICE_ITEM_KINDS),
+    title: z.string(),
+    durationMinutes: z.number().nullable(),
+    team: TeamRef.nullable(),
+    responsible: PersonRef.nullable(),
+    responsibleText: z.string().nullable(),
+    song: z
+      .object({
+        id: z.number(),
+        title: z.string(),
+        author: z.string().nullable(),
+        ccliNumber: z.string().nullable(),
+        defaultKey: z.string().nullable(),
+        chartUrl: z.string().nullable(),
+        lyricsUrl: z.string().nullable(),
+        youtubeUrl: z.string().nullable(),
+      })
+      .nullable(),
+    songKey: z.string().nullable(),
+    notes: z.string().nullable(),
+  })
+  .meta({ id: "ServiceItem" });
+export type ServiceItem = z.infer<typeof ServiceItem>;
+
+export const AssignmentInput = z.object({
+  teamId: optionalId,
+  positionName: requiredText("Position", 100),
+  memberId: optionalId,
+});
+export type AssignmentInput = z.input<typeof AssignmentInput>;
+
+export const AssignmentPatch = z
+  .object({
+    teamId: optionalId,
+    positionName: requiredText("Position", 100),
+    memberId: optionalId,
+    /** Staff can record an answer someone gave in person. */
+    status: z.enum(ASSIGNMENT_STATUSES),
+  })
+  .partial();
+
+export const Assignment = z
+  .object({
+    id: z.number(),
+    serviceId: z.number(),
+    team: TeamRef.nullable(),
+    positionName: z.string(),
+    member: PersonRef.nullable(),
+    status: z.enum(ASSIGNMENT_STATUSES),
+    notifiedAt: z.string().nullable(),
+    respondedAt: z.string().nullable(),
+    declineNote: z.string().nullable(),
+    /** Why this person may not be a good fit for this date. */
+    conflicts: z.array(z.string()),
+  })
+  .meta({ id: "Assignment" });
+export type Assignment = z.infer<typeof Assignment>;
+
+export const ServiceSummary = z
+  .object({
+    id: z.number(),
+    date: z.string(),
+    time: z.string().nullable(),
+    title: z.string(),
+    status: z.enum(SERVICE_STATUSES),
+    sermonTitle: z.string().nullable(),
+    scripture: z.string().nullable(),
+    seriesName: z.string().nullable(),
+    templateId: z.number().nullable(),
+    staffing: z.object({ slots: z.number(), filled: z.number(), accepted: z.number(), declined: z.number() }),
+  })
+  .meta({ id: "ServiceSummary" });
+export type ServiceSummary = z.infer<typeof ServiceSummary>;
+
+export const Service = ServiceSummary.extend({
+  notes: z.string().nullable(),
+  publishedAt: z.string().nullable(),
+  items: z.array(ServiceItem),
+  assignments: z.array(Assignment),
+}).meta({ id: "Service" });
+export type Service = z.infer<typeof Service>;
+
+export const ScheduleResponse = z
+  .object({ services: z.array(ServiceSummary.extend({ assignments: z.array(Assignment) })) })
+  .meta({ id: "Schedule" });
+export type ScheduleResponse = z.infer<typeof ScheduleResponse>;
+
+export const SaveAsTemplateInput = z.object({ name: requiredText("Name", 100) });
+
+// --------------------------------------------------------- serving (member app)
+
+export const BlockoutInput = z
+  .object({ startDate: isoDate, endDate: isoDate, note: optionalText(200) })
+  .refine((v) => v.endDate >= v.startDate, { message: "The end date must be on or after the start date", path: ["endDate"] });
+export type BlockoutInput = z.input<typeof BlockoutInput>;
+
+export const Blockout = z
+  .object({ id: z.number(), startDate: z.string(), endDate: z.string(), note: z.string().nullable() })
+  .meta({ id: "Blockout" });
+export type Blockout = z.infer<typeof Blockout>;
+
+export const RespondInput = z.object({
+  response: z.enum(["accept", "decline"]),
+  note: optionalText(500),
+});
+export type RespondInput = z.input<typeof RespondInput>;
+
+export const MyAssignment = z
+  .object({
+    id: z.number(),
+    positionName: z.string(),
+    team: TeamRef.nullable(),
+    status: z.enum(ASSIGNMENT_STATUSES),
+    declineNote: z.string().nullable(),
+    service: z.object({ id: z.number(), date: z.string(), time: z.string().nullable(), title: z.string(), sermonTitle: z.string().nullable() }),
+  })
+  .meta({ id: "MyAssignment" });
+export type MyAssignment = z.infer<typeof MyAssignment>;
+
+export const MyServing = z
+  .object({
+    assignments: z.array(MyAssignment),
+    blockouts: z.array(Blockout),
+    /** Teams this person leads, so the app can offer their team's schedule. */
+    leads: z.array(TeamRef),
+  })
+  .meta({ id: "MyServing" });
+export type MyServing = z.infer<typeof MyServing>;
+
+/** The order of service as a volunteer sees it. */
+export const ServingService = z
+  .object({
+    id: z.number(),
+    date: z.string(),
+    time: z.string().nullable(),
+    title: z.string(),
+    status: z.enum(SERVICE_STATUSES),
+    sermonTitle: z.string().nullable(),
+    scripture: z.string().nullable(),
+    seriesName: z.string().nullable(),
+    items: z.array(ServiceItem.extend({ canEdit: z.boolean() })),
+    /** Everyone serving, so a volunteer can see who they're with. */
+    team: z.array(z.object({ id: z.number(), positionName: z.string(), team: TeamRef.nullable(), name: z.string().nullable(), status: z.enum(ASSIGNMENT_STATUSES) })),
+  })
+  .meta({ id: "ServingService" });
+export type ServingService = z.infer<typeof ServingService>;
+
+export const LeaderSchedule = z
+  .object({
+    team: TeamRef,
+    roster: z.array(PersonRef),
+    services: z.array(
+      z.object({
+        id: z.number(),
+        date: z.string(),
+        time: z.string().nullable(),
+        title: z.string(),
+        status: z.enum(SERVICE_STATUSES),
+        assignments: z.array(Assignment),
+      }),
+    ),
+  })
+  .meta({ id: "LeaderSchedule" });
+export type LeaderSchedule = z.infer<typeof LeaderSchedule>;
+
+export const LeaderItemPatch = z.object({ songId: optionalId, songKey: optionalText(20), title: requiredText("Title", 200), notes: optionalText(5000) }).partial();
+
+export const PublicAssignment = z
+  .object({
+    firstName: z.string(),
+    positionName: z.string(),
+    teamName: z.string().nullable(),
+    status: z.enum(ASSIGNMENT_STATUSES),
+    declineNote: z.string().nullable(),
+    service: z.object({ date: z.string(), time: z.string().nullable(), title: z.string() }),
+  })
+  .meta({ id: "PublicAssignment" });
+export type PublicAssignment = z.infer<typeof PublicAssignment>;

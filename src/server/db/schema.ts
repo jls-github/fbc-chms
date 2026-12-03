@@ -14,7 +14,17 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
-import { ATTENDANCE_EVENT_TYPES, ATTENDANCE_SOURCES, MEMBER_STATUSES, SESSION_KINDS, USER_ROLES, USER_STATUSES } from "@shared/constants";
+import {
+  ASSIGNMENT_STATUSES,
+  ATTENDANCE_EVENT_TYPES,
+  ATTENDANCE_SOURCES,
+  MEMBER_STATUSES,
+  SERVICE_ITEM_KINDS,
+  SERVICE_STATUSES,
+  SESSION_KINDS,
+  USER_ROLES,
+  USER_STATUSES,
+} from "@shared/constants";
 
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
 
@@ -30,6 +40,9 @@ export const memberStatus = pgEnum("member_status", MEMBER_STATUSES);
 export const attendanceEventType = pgEnum("attendance_event_type", ATTENDANCE_EVENT_TYPES);
 export const userRole = pgEnum("user_role", USER_ROLES);
 export const userStatus = pgEnum("user_status", USER_STATUSES);
+export const serviceItemKind = pgEnum("service_item_kind", SERVICE_ITEM_KINDS);
+export const serviceStatus = pgEnum("service_status", SERVICE_STATUSES);
+export const assignmentStatus = pgEnum("assignment_status", ASSIGNMENT_STATUSES);
 
 // ---------------------------------------------------------------------------
 // People
@@ -411,6 +424,160 @@ export const passwordResets = pgTable(
 );
 
 // ---------------------------------------------------------------------------
+// Service planning & volunteer scheduling
+// ---------------------------------------------------------------------------
+
+export const songs = pgTable(
+  "songs",
+  {
+    id: serial("id").primaryKey(),
+    title: text("title").notNull(),
+    author: text("author"),
+    ccliNumber: text("ccli_number"),
+    defaultKey: text("default_key"),
+    bpm: integer("bpm"),
+    themes: text("themes").array().notNull().default(sql`'{}'::text[]`),
+    chartUrl: text("chart_url"),
+    lyricsUrl: text("lyrics_url"),
+    youtubeUrl: text("youtube_url"),
+    notes: text("notes"),
+    archived: boolean("archived").notNull().default(false),
+    ...timestamps,
+  },
+  (t) => [index("songs_title_idx").on(sql`lower(${t.title})`), index("songs_ccli_idx").on(t.ccliNumber)],
+);
+
+/** A reusable starting point for a service: its order of service and the volunteer positions it needs. */
+export const serviceTemplates = pgTable("service_templates", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull(),
+  /** HH:MM, church-local. */
+  defaultTime: text("default_time"),
+  description: text("description"),
+  ...timestamps,
+});
+
+export const serviceTemplateItems = pgTable(
+  "service_template_items",
+  {
+    id: serial("id").primaryKey(),
+    templateId: integer("template_id")
+      .notNull()
+      .references(() => serviceTemplates.id, { onDelete: "cascade" }),
+    position: integer("position").notNull(),
+    kind: serviceItemKind("kind").notNull().default("item"),
+    title: text("title").notNull(),
+    durationMinutes: integer("duration_minutes"),
+    /** The team that owns this part of the service (its leader may edit it). */
+    teamId: integer("team_id").references(() => teams.id, { onDelete: "set null" }),
+    defaultMemberId: integer("default_member_id").references(() => members.id, { onDelete: "set null" }),
+    responsibleText: text("responsible_text"),
+    notes: text("notes"),
+    ...timestamps,
+  },
+  (t) => [index("service_template_items_template_idx").on(t.templateId, t.position)],
+);
+
+export const serviceTemplatePositions = pgTable(
+  "service_template_positions",
+  {
+    id: serial("id").primaryKey(),
+    templateId: integer("template_id")
+      .notNull()
+      .references(() => serviceTemplates.id, { onDelete: "cascade" }),
+    sortOrder: integer("sort_order").notNull().default(0),
+    teamId: integer("team_id").references(() => teams.id, { onDelete: "set null" }),
+    name: text("name").notNull(),
+    quantity: integer("quantity").notNull().default(1),
+    ...timestamps,
+  },
+  (t) => [index("service_template_positions_template_idx").on(t.templateId)],
+);
+
+export const services = pgTable(
+  "services",
+  {
+    id: serial("id").primaryKey(),
+    date: date("date").notNull(),
+    /** HH:MM, church-local. */
+    time: text("time"),
+    title: text("title").notNull(),
+    templateId: integer("template_id").references(() => serviceTemplates.id, { onDelete: "set null" }),
+    status: serviceStatus("status").notNull().default("draft"),
+    sermonTitle: text("sermon_title"),
+    scripture: text("scripture"),
+    seriesName: text("series_name"),
+    notes: text("notes"),
+    publishedAt: timestamp("published_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [index("services_date_idx").on(t.date)],
+);
+
+export const serviceItems = pgTable(
+  "service_items",
+  {
+    id: serial("id").primaryKey(),
+    serviceId: integer("service_id")
+      .notNull()
+      .references(() => services.id, { onDelete: "cascade" }),
+    position: integer("position").notNull(),
+    kind: serviceItemKind("kind").notNull().default("item"),
+    title: text("title").notNull(),
+    durationMinutes: integer("duration_minutes"),
+    teamId: integer("team_id").references(() => teams.id, { onDelete: "set null" }),
+    responsibleMemberId: integer("responsible_member_id").references(() => members.id, { onDelete: "set null" }),
+    /** Shown when no person is picked, e.g. "Pastor" or "Youth group". */
+    responsibleText: text("responsible_text"),
+    songId: integer("song_id").references(() => songs.id, { onDelete: "set null" }),
+    songKey: text("song_key"),
+    notes: text("notes"),
+    ...timestamps,
+  },
+  (t) => [index("service_items_service_idx").on(t.serviceId, t.position), index("service_items_song_idx").on(t.songId)],
+);
+
+/** One volunteer slot on a service. A null member is an open slot that still needs someone. */
+export const serviceAssignments = pgTable(
+  "service_assignments",
+  {
+    id: serial("id").primaryKey(),
+    serviceId: integer("service_id")
+      .notNull()
+      .references(() => services.id, { onDelete: "cascade" }),
+    teamId: integer("team_id").references(() => teams.id, { onDelete: "set null" }),
+    positionName: text("position_name").notNull(),
+    sortOrder: integer("sort_order").notNull().default(0),
+    memberId: integer("member_id").references(() => members.id, { onDelete: "set null" }),
+    status: assignmentStatus("status").notNull().default("pending"),
+    /** SHA-256 of the token in the email's accept/decline link. */
+    responseTokenHash: text("response_token_hash").unique(),
+    notifiedAt: timestamp("notified_at", { withTimezone: true }),
+    respondedAt: timestamp("responded_at", { withTimezone: true }),
+    reminderSentAt: timestamp("reminder_sent_at", { withTimezone: true }),
+    declineNote: text("decline_note"),
+    ...timestamps,
+  },
+  (t) => [index("service_assignments_service_idx").on(t.serviceId), index("service_assignments_member_idx").on(t.memberId)],
+);
+
+/** Dates someone can't serve. */
+export const blockouts = pgTable(
+  "blockouts",
+  {
+    id: serial("id").primaryKey(),
+    memberId: integer("member_id")
+      .notNull()
+      .references(() => members.id, { onDelete: "cascade" }),
+    startDate: date("start_date").notNull(),
+    endDate: date("end_date").notNull(),
+    note: text("note"),
+    ...timestamps,
+  },
+  (t) => [index("blockouts_member_idx").on(t.memberId, t.startDate), check("blockouts_range_check", sql`${t.endDate} >= ${t.startDate}`)],
+);
+
+// ---------------------------------------------------------------------------
 // Relations (used by the relational query builder)
 // ---------------------------------------------------------------------------
 
@@ -451,4 +618,45 @@ export const usersRelations = relations(users, ({ many }) => ({ sessions: many(s
 
 export const sessionsRelations = relations(sessions, ({ one }) => ({
   user: one(users, { fields: [sessions.userId], references: [users.id] }),
+}));
+
+export const songsRelations = relations(songs, ({ many }) => ({ serviceItems: many(serviceItems) }));
+
+export const serviceTemplatesRelations = relations(serviceTemplates, ({ many }) => ({
+  items: many(serviceTemplateItems),
+  positions: many(serviceTemplatePositions),
+}));
+
+export const serviceTemplateItemsRelations = relations(serviceTemplateItems, ({ one }) => ({
+  template: one(serviceTemplates, { fields: [serviceTemplateItems.templateId], references: [serviceTemplates.id] }),
+  team: one(teams, { fields: [serviceTemplateItems.teamId], references: [teams.id] }),
+  defaultMember: one(members, { fields: [serviceTemplateItems.defaultMemberId], references: [members.id] }),
+}));
+
+export const serviceTemplatePositionsRelations = relations(serviceTemplatePositions, ({ one }) => ({
+  template: one(serviceTemplates, { fields: [serviceTemplatePositions.templateId], references: [serviceTemplates.id] }),
+  team: one(teams, { fields: [serviceTemplatePositions.teamId], references: [teams.id] }),
+}));
+
+export const servicesRelations = relations(services, ({ one, many }) => ({
+  template: one(serviceTemplates, { fields: [services.templateId], references: [serviceTemplates.id] }),
+  items: many(serviceItems),
+  assignments: many(serviceAssignments),
+}));
+
+export const serviceItemsRelations = relations(serviceItems, ({ one }) => ({
+  service: one(services, { fields: [serviceItems.serviceId], references: [services.id] }),
+  team: one(teams, { fields: [serviceItems.teamId], references: [teams.id] }),
+  responsible: one(members, { fields: [serviceItems.responsibleMemberId], references: [members.id] }),
+  song: one(songs, { fields: [serviceItems.songId], references: [songs.id] }),
+}));
+
+export const serviceAssignmentsRelations = relations(serviceAssignments, ({ one }) => ({
+  service: one(services, { fields: [serviceAssignments.serviceId], references: [services.id] }),
+  team: one(teams, { fields: [serviceAssignments.teamId], references: [teams.id] }),
+  member: one(members, { fields: [serviceAssignments.memberId], references: [members.id] }),
+}));
+
+export const blockoutsRelations = relations(blockouts, ({ one }) => ({
+  member: one(members, { fields: [blockouts.memberId], references: [members.id] }),
 }));

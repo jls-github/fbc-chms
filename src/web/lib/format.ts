@@ -51,3 +51,28 @@ export function ageLabel(birthdate: string | null, today = new Date()): string |
 }
 
 export const formatTime = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+
+/** "Last week", "3 weeks ago", "5 months ago" for a past YYYY-MM-DD. */
+export function sinceLabel(iso: string) {
+  const days = Math.round((parseDay(todayIso()).getTime() - parseDay(iso).getTime()) / 86_400_000);
+  if (days <= 0) return "Today";
+  if (days < 7) return days === 1 ? "Yesterday" : `${days} days ago`;
+  if (days < 14) return "Last week";
+  if (days < 60) return `${Math.floor(days / 7)} weeks ago`;
+  if (days < 365) return `${Math.floor(days / 30)} months ago`;
+  return formatDay(iso, { month: "short", year: "numeric" });
+}
+
+/** "10:30 AM" from an HH:MM church-local time. */
+export function formatClock(hhmm: string | null) {
+  if (!hhmm) return "";
+  const [h, m] = hhmm.split(":").map(Number) as [number, number];
+  return `${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+}
+
+/** Adds minutes to an HH:MM time. */
+export function addMinutes(hhmm: string, minutes: number) {
+  const [h, m] = hhmm.split(":").map(Number) as [number, number];
+  const total = (((h * 60 + m + minutes) % 1440) + 1440) % 1440;
+  return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+}

@@ -353,14 +353,14 @@ describe("song spreadsheets", async () => {
   const { guessSongColumns, parseCsv, songRowsFromTable } = await import("../src/shared/csv");
   it("parses CSV and guesses columns", () => {
     const table = parseCsv(
-      '﻿Song Title,Artist,CCLI #,Key,Tempo,Tags,Chord Chart\r\n"Come, Thou Fount",Robinson,108389,D,90,"hymn; grace",https://x.org/c.pdf\r\n,,,,,,\r\nNo Link,Someone,,G,fast,,not-a-url\r\n',
+      '﻿Song Title,Artist,CCLI #,Key,Tempo,Tags,Chord Chart,Loop Community Track\r\n"Come, Thou Fount",Robinson,108389,D,90,"hymn; grace",https://x.org/c.pdf,https://loopcommunity.com/en-us/multitracks/x-1\r\n,,,,,,,\r\nNo Link,Someone,,G,fast,,not-a-url,\r\n',
     );
     const [headers, ...rows] = table;
     const columns = guessSongColumns(headers!);
-    expect(columns).toEqual(["title", "author", "ccliNumber", "defaultKey", "bpm", "themes", "chartUrl"]);
+    expect(columns).toEqual(["title", "author", "ccliNumber", "defaultKey", "bpm", "themes", "chartUrl", "loopUrl"]);
     expect(songRowsFromTable(rows, columns)).toEqual([
-      expect.objectContaining({ title: "Come, Thou Fount", ccliNumber: "108389", bpm: 90, themes: ["hymn", "grace"], chartUrl: "https://x.org/c.pdf" }),
-      expect.objectContaining({ title: "No Link", bpm: null, chartUrl: null }),
+      expect.objectContaining({ title: "Come, Thou Fount", ccliNumber: "108389", bpm: 90, themes: ["hymn", "grace"], chartUrl: "https://x.org/c.pdf", loopUrl: "https://loopcommunity.com/en-us/multitracks/x-1" }),
+      expect.objectContaining({ title: "No Link", bpm: null, chartUrl: null, loopUrl: null }),
     ]);
     expect(parseCsv("Title\tKey\nA \"quoted\" one\tC\n")).toEqual([["Title", "Key"], ['A "quoted" one', "C"]]);
   });

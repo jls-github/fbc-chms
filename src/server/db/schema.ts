@@ -440,6 +440,7 @@ export const songs = pgTable(
     chartUrl: text("chart_url"),
     lyricsUrl: text("lyrics_url"),
     youtubeUrl: text("youtube_url"),
+    loopUrl: text("loop_url"),
     notes: text("notes"),
     archived: boolean("archived").notNull().default(false),
     ...timestamps,

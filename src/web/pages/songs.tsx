@@ -28,11 +28,12 @@ import { useDeleteSong, useImportSongs, useSaveSong, useSong, useSongs } from ".
 
 const link = "inline-flex items-center gap-1 text-[13px] font-medium text-brand-700 hover:underline dark:text-brand-300";
 
-export function SongLinks({ song }: { song: Pick<Song, "chartUrl" | "lyricsUrl" | "youtubeUrl"> }) {
+export function SongLinks({ song }: { song: Pick<Song, "chartUrl" | "lyricsUrl" | "youtubeUrl" | "loopUrl"> }) {
   const links = [
     ["Chart", song.chartUrl],
     ["Lyrics", song.lyricsUrl],
     ["Listen", song.youtubeUrl],
+    ["Loop track", song.loopUrl],
   ].filter(([, url]) => url) as [string, string][];
   if (!links.length) return null;
   return (
@@ -61,6 +62,7 @@ function SongDialog({ song, open, onClose }: { song?: Song; open: boolean; onClo
     chartUrl: song?.chartUrl ?? "",
     lyricsUrl: song?.lyricsUrl ?? "",
     youtubeUrl: song?.youtubeUrl ?? "",
+    loopUrl: song?.loopUrl ?? "",
     notes: song?.notes ?? "",
   });
   const submit = (e: React.FormEvent) => {
@@ -121,6 +123,9 @@ function SongDialog({ song, open, onClose }: { song?: Song; open: boolean; onClo
         </Field>
         <Field label="YouTube / reference recording" htmlFor="youtubeUrl" error={form.errors.youtubeUrl} className="sm:col-span-3">
           <Input {...form.bind("youtubeUrl")} placeholder="https://" />
+        </Field>
+        <Field label="Loop Community link" htmlFor="loopUrl" error={form.errors.loopUrl} hint="The multitrack we use" className="sm:col-span-6">
+          <Input {...form.bind("loopUrl")} placeholder="https://loopcommunity.com/…" />
         </Field>
         <Field label="Notes" htmlFor="notes" error={form.errors.notes} className="sm:col-span-6">
           <Textarea {...form.bind("notes")} rows={3} placeholder="Arrangement notes, which verses we skip…" />
@@ -445,7 +450,7 @@ export function SongPage() {
                 <dd className="text-right">{value || "—"}</dd>
               </div>
             ))}
-            {(song.chartUrl || song.lyricsUrl || song.youtubeUrl) && (
+            {(song.chartUrl || song.lyricsUrl || song.youtubeUrl || song.loopUrl) && (
               <div className="px-5 py-3">
                 <SongLinks song={song} />
               </div>

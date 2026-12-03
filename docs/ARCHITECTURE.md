@@ -53,6 +53,47 @@ breaking API clients.
 - **Next steps:** rooms/classes by age, SMS to parents, and a native kiosk app
   for direct label printing.
 
+### Services & scheduling (built)
+
+Plans Sunday services and the volunteers who serve them, in the spirit of
+Planning Center Services.
+
+- **Schema:** `songs` (library: key, CCLI, links, themes), `service_templates`
+  with `service_template_items` and `service_template_positions`, `services`
+  (draft or published) with `service_items` (header, item or song, in order)
+  and `service_assignments` (one row per slot; `member_id` null = open), and
+  `blockouts` (dates a person is away).
+- **Templates copy, they don't link.** Creating a service copies the template's
+  items, and its positions × quantity as open slots. Edits stay on that Sunday;
+  *Save as template* goes the other way. *Add Sundays* batch-creates up to 26
+  weeks.
+- **Teams are the volunteer groups.** Nursery, Children's Church, Greeters,
+  Worship and so on are ordinary `teams`. Their rosters are suggested first
+  when filling a slot. Conflicts (blockouts, two slots the same service) are
+  flagged, not blocked.
+- **Confirmations:** publishing emails everyone who's pending and hasn't been
+  notified yet. Assigning someone on a published service emails them straight
+  away. Each email has accept/decline links (`/s/:token`, token hashed, retired
+  after the service date). `GET` never changes anything, because mail scanners
+  follow links; the answer is a `POST`. A decline alerts the team leader, or
+  the admins if the team has no leader, and the slot stays visible as declined.
+- **Reminders:** an in-process timer (`startServingReminders`) runs from
+  Wednesday through Saturday. It sends "see you Sunday" to accepted people and
+  a nudge to pending ones. `reminder_sent_at` is claimed before sending, so
+  each person gets one.
+- **Who can edit:** admin and staff can edit everything on the web
+  (*Services*, *Schedule* matrix, *Songs* with CSV import, templates). A team
+  leader (`teams.leader_id`) can fill their team's slots and edit the service
+  items their team owns (songs and keys for worship) from the member app,
+  under `/api/v1/app/serving/*`.
+- **Member app:** the *Serving* tab shows pending requests with a badge,
+  upcoming assignments, the order of service with chart, lyrics and listen
+  links, dates away, and, for leaders, the team schedule.
+- **Song import:** web *Songs → Import* (column mapping and preview), or
+  `npm run cli -- import-songs songs.csv --commit`. Songs are matched by CCLI
+  number, then by title, so re-importing is safe.
+- **Next steps:** push notifications for requests, and rehearsal or call times.
+
 ### Task dashboard
 
 - **Schema:** `tasks` (title, notes, due date, status, priority, assignee user,

@@ -209,6 +209,15 @@ export function createApp(deps: AppDeps, opts: { staticDir?: string; memberAppDi
   app.route(`/api/${API_VERSION}`, api);
   app.all("/api/*", (c) => c.json({ error: { message: "Not found" } }, 404));
 
+  // HTML shells (including index.html that serveStatic returns for "/" and "/app/")
+  // must be revalidated, or a browser keeps pointing at a previous deploy's chunks.
+  app.use("*", async (c, next) => {
+    await next();
+    if (c.res.headers.get("Content-Type")?.startsWith("text/html") && !c.res.headers.has("Cache-Control")) {
+      c.header("Cache-Control", "no-cache");
+    }
+  });
+
   // The member app's web version (Expo export, built with baseUrl "/app").
   if (opts.memberAppDir) {
     const root = opts.memberAppDir;

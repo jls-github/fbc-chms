@@ -1,6 +1,19 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { AttendanceEventType, MemberStatus, SessionKind, UserRole, UserStatus } from "@shared/constants";
+import type { AssignmentStatus, AttendanceEventType, MemberStatus, SessionKind, UserRole, UserStatus } from "@shared/constants";
 import type {
+  AssignmentInput,
+  ScheduleResponse,
+  Service,
+  ServiceInput,
+  ServiceItemInput,
+  ServiceSummary,
+  ServiceTemplate,
+  ServiceTemplateInput,
+  Song,
+  SongImportInput,
+  SongImportResult,
+  SongInput,
+  SongUse,
   AttendanceInput,
   AttendanceReport,
   AppAccount,
@@ -382,5 +395,172 @@ export function useAppAccountActions() {
       mutationFn: ({ id, memberId }: { id: number; memberId: number | null }) => api.post(`/app-accounts/${id}/link`, { memberId }),
       onSuccess: () => invalidate([...ACCOUNT_KEYS, ["users"], ["me"]]),
     }),
+  };
+}
+
+// --------------------------------------------- songs, services & scheduling
+
+
+const PLANNING_KEYS = [["services"], ["service"], ["schedule"], ["songs"], ["song"]];
+
+export const useSongs = (params: { q?: string; archived?: "true" | "false" | "all" } = {}) =>
+  useQuery({
+    queryKey: ["songs", params],
+    queryFn: () => {
+      const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v) as [string, string][]);
+      return api.get<{ songs: Song[] }>(`/songs${qs.size ? `?${qs}` : ""}`).then((r) => r.songs);
+    },
+    placeholderData: keepPreviousData,
+  });
+
+export const useSong = (id: number) =>
+  useQuery({ queryKey: ["song", id], queryFn: () => api.get<{ song: Song; uses: SongUse[] }>(`/songs/${id}`) });
+
+export function useSaveSong(id?: number) {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (input: Partial<SongInput>) =>
+      (id ? api.patch<{ song: Song }>(`/songs/${id}`, input) : api.post<{ song: Song }>("/songs", input)).then((r) => r.song),
+    onSuccess: () => invalidate(PLANNING_KEYS),
+  });
+}
+
+export function useDeleteSong() {
+  const invalidate = useInvalidate();
+  return useMutation({ mutationFn: (id: number) => api.delete(`/songs/${id}`), onSuccess: () => invalidate(PLANNING_KEYS) });
+}
+
+export function useImportSongs() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (input: SongImportInput) => api.post<SongImportResult>("/songs/import", input),
+    onSuccess: (_r, input) => (input.dryRun === false ? invalidate(PLANNING_KEYS) : undefined),
+  });
+}
+
+export const useTemplates = () =>
+  useQuery({
+    queryKey: ["service-templates"],
+    queryFn: () => api.get<{ templates: ServiceTemplate[] }>("/service-templates").then((r) => r.templates),
+  });
+
+export const useTemplate = (id: number) =>
+  useQuery({
+    queryKey: ["service-template", id],
+    queryFn: () => api.get<{ template: ServiceTemplate }>(`/service-templates/${id}`).then((r) => r.template),
+    enabled: id > 0,
+  });
+
+export function useSaveTemplate(id?: number) {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (input: Partial<ServiceTemplateInput>) =>
+      (id
+        ? api.patch<{ template: ServiceTemplate }>(`/service-templates/${id}`, input)
+        : api.post<{ template: ServiceTemplate }>("/service-templates", input)
+      ).then((r) => r.template),
+    onSuccess: () => invalidate([["service-templates"], ["service-template"]]),
+  });
+}
+
+export function useDeleteTemplate() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (id: number) => api.delete(`/service-templates/${id}`),
+    onSuccess: () => invalidate([["service-templates"], ["service-template"]]),
+  });
+}
+
+export const useServices = (params: { from?: string; to?: string } = {}) =>
+  useQuery({
+    queryKey: ["services", params],
+    queryFn: () => {
+      const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v) as [string, string][]);
+      return api.get<{ services: ServiceSummary[] }>(`/services${qs.size ? `?${qs}` : ""}`).then((r) => r.services);
+    },
+  });
+
+export const useService = (id: number) =>
+  useQuery({ queryKey: ["service", id], queryFn: () => api.get<{ service: Service }>(`/services/${id}`).then((r) => r.service) });
+
+export const useSchedule = (params: { from: string; to: string; teamId?: number }) =>
+  useQuery({
+    queryKey: ["schedule", params],
+    queryFn: () => {
+      const qs = new URLSearchParams({ from: params.from, to: params.to, ...(params.teamId ? { teamId: String(params.teamId) } : {}) });
+      return api.get<ScheduleResponse>(`/schedule?${qs}`).then((r) => r.services);
+    },
+    placeholderData: keepPreviousData,
+  });
+
+export function useCreateService() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (input: ServiceInput) => api.post<{ service: Service }>("/services", input).then((r) => r.service),
+    onSuccess: () => invalidate(PLANNING_KEYS),
+  });
+}
+
+export function useBatchServices() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (input: { templateId: number; from: string; through: string; weekday?: number }) =>
+      api.post<{ services: ServiceSummary[] }>("/services/batch", input).then((r) => r.services),
+    onSuccess: () => invalidate(PLANNING_KEYS),
+  });
+}
+
+/** Every change to a service plan returns the whole plan; put it straight in the cache. */
+export function useServiceActions(id: number) {
+  const qc = useQueryClient();
+  const invalidate = useInvalidate();
+  const done = (service: Service) => {
+    qc.setQueryData(["service", id], service);
+    void invalidate([["services"], ["schedule"], ["songs"], ["song"]]);
+  };
+  const useAction = <A>(fn: (arg: A) => Promise<{ service: Service }>) =>
+    useMutation({ mutationFn: (arg: A) => fn(arg).then((r) => r.service), onSuccess: done });
+  const m = useAction;
+  return {
+    update: m((input: Partial<ServiceInput>) => api.patch(`/services/${id}`, input)),
+    publish: useMutation({
+      mutationFn: () => api.post<{ service: Service; notified: number }>(`/services/${id}/publish`),
+      onSuccess: (r) => done(r.service),
+    }),
+    unpublish: m(() => api.post(`/services/${id}/unpublish`)),
+    addItem: m((input: Partial<ServiceItemInput>) => api.post(`/services/${id}/items`, input)),
+    updateItem: m(({ itemId, ...input }: Partial<ServiceItemInput> & { itemId: number }) => api.patch(`/services/${id}/items/${itemId}`, input)),
+    removeItem: m((itemId: number) => api.delete(`/services/${id}/items/${itemId}`).then(() => api.get(`/services/${id}`))),
+    reorder: m((ids: number[]) => api.put(`/services/${id}/items/order`, { ids })),
+    addAssignment: m((input: Partial<AssignmentInput>) => api.post(`/services/${id}/assignments`, input)),
+    updateAssignment: m(
+      ({ assignmentId, ...input }: { assignmentId: number; memberId?: number | null; positionName?: string; teamId?: number | null; status?: AssignmentStatus }) =>
+        api.patch(`/assignments/${assignmentId}`, input),
+    ),
+    removeAssignment: m((assignmentId: number) => api.delete(`/assignments/${assignmentId}`).then(() => api.get(`/services/${id}`))),
+    resend: useMutation({ mutationFn: (assignmentId: number) => api.post<{ sent: boolean }>(`/assignments/${assignmentId}/resend`) }),
+    saveAsTemplate: useMutation({
+      mutationFn: (name: string) => api.post<{ template: ServiceTemplate }>(`/services/${id}/save-as-template`, { name }).then((r) => r.template),
+      onSuccess: () => invalidate([["service-templates"]]),
+    }),
+    remove: useMutation({ mutationFn: () => api.delete(`/services/${id}`), onSuccess: () => invalidate(PLANNING_KEYS) }),
+  };
+}
+
+/** For the schedule matrix, where cells belong to many services. */
+export function useAssignmentActions() {
+  const invalidate = useInvalidate();
+  const after = () => invalidate([["services"], ["service"], ["schedule"]]);
+  return {
+    add: useMutation({
+      mutationFn: ({ serviceId, ...input }: Partial<AssignmentInput> & { serviceId: number }) => api.post(`/services/${serviceId}/assignments`, input),
+      onSuccess: after,
+    }),
+    update: useMutation({
+      mutationFn: ({ assignmentId, ...input }: { assignmentId: number; memberId?: number | null; status?: AssignmentStatus }) =>
+        api.patch(`/assignments/${assignmentId}`, input),
+      onSuccess: after,
+    }),
+    remove: useMutation({ mutationFn: (assignmentId: number) => api.delete(`/assignments/${assignmentId}`), onSuccess: after }),
   };
 }

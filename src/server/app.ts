@@ -23,6 +23,10 @@ import { memberRoutes } from "./routes/members";
 import { teamRoutes } from "./routes/teams";
 import { publicReportRoutes, reportLinkRoutes } from "./routes/report-links";
 import { kioskRoutes, rosterRoutes } from "./routes/checkin";
+import { serviceTemplateRoutes } from "./routes/service-templates";
+import { serviceRoutes } from "./routes/services";
+import { publicServingRoutes, servingRoutes } from "./routes/serving";
+import { songRoutes } from "./routes/songs";
 import { appAccountRoutes } from "./routes/app-accounts";
 import { directoryRoutes } from "./routes/directory";
 import { usageRoutes } from "./routes/usage";
@@ -118,7 +122,12 @@ export function buildApi() {
     .route("/", memberAppRoutes)
     .route("/", chatRoutes)
     .route("/", usageRoutes)
-    .route("/", facebookRoutes);
+    .route("/", facebookRoutes)
+    .route("/", songRoutes)
+    .route("/", serviceTemplateRoutes)
+    .route("/", serviceRoutes)
+    .route("/", servingRoutes)
+    .route("/", publicServingRoutes);
 
   api.openAPIRegistry.registerComponent("securitySchemes", "bearerAuth", {
     type: "http",

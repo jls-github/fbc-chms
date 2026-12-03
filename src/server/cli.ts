@@ -5,6 +5,8 @@
  *   migrate                                  Apply pending database migrations
  *   seed [--force]                           Load demo data (refuses in production without --force)
  *   create-user --email E --password P [--name N] [--role admin|staff]
+ *   import-songs <songs.csv> [--commit]    Add/update the song library from a spreadsheet (CSV or TSV);
+ *                                            previews unless --commit. Matches by CCLI #, then title.
  *   import-rails <production.sqlite3> [--replace]
  *                                            Copy data from the old Rails app's SQLite database
  */
@@ -55,6 +57,25 @@ try {
       console.info(`Created ${values.role} ${values.email}.`);
       break;
     }
+    case "import-songs": {
+      const { values, positionals } = parseArgs({ args: rest, allowPositionals: true, options: { commit: { type: "boolean" } } });
+      const file = positionals[0];
+      if (!file) throw new Error("Usage: import-songs <songs.csv> [--commit]");
+      const { readFileSync } = await import("node:fs");
+      const { guessSongColumns, parseCsv, songRowsFromTable, SONG_FIELD_LABELS } = await import("@shared/csv");
+      const { importSongs } = await import("./routes/songs");
+      const [headers = [], ...body] = parseCsv(readFileSync(file, "utf8"));
+      const columns = guessSongColumns(headers);
+      console.info("Columns:");
+      headers.forEach((h, i) => console.info(`  ${h.padEnd(24)} → ${columns[i] ? SONG_FIELD_LABELS[columns[i]!] : "(ignored)"}`));
+      if (!columns.includes("title")) throw new Error("Couldn't find a Title column. Name one column 'Title'.");
+      const rows = songRowsFromTable(body, columns);
+      await database.migrate();
+      const result = await importSongs(database.db, { rows, dryRun: !values.commit });
+      console.info(`${values.commit ? "Imported" : "Would import"}: ${result.created} new, ${result.updated} updated.`);
+      if (!values.commit) console.info("Nothing was saved. Run again with --commit to import.");
+      break;
+    }
     case "import-rails": {
       const { values, positionals } = parseArgs({
         args: rest,
@@ -71,7 +92,7 @@ try {
       break;
     }
     default:
-      console.info("Commands: migrate | seed | create-user | import-rails  (see src/server/cli.ts)");
+      console.info("Commands: migrate | seed | create-user | import-songs | import-rails  (see src/server/cli.ts)");
       process.exitCode = command ? 1 : 0;
   }
 } catch (err) {

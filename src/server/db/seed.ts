@@ -1,7 +1,8 @@
 /** Demo data for local development. Never run against real church data. */
-import { count } from "drizzle-orm";
+import { count, eq } from "drizzle-orm";
 import type { MemberStatus } from "@shared/constants";
 import { hashPassword } from "../auth/crypto";
+import { addDays, createService, today } from "../lib/services";
 import type { Db } from "./client";
 import * as s from "./schema";
 
@@ -99,6 +100,8 @@ export async function seed(db: Db) {
     console.info("Loaded demo households, groups, teams and attendance.");
   }
 
+  await seedPlanning(db);
+
   const [users] = await db.select({ n: count() }).from(s.users);
   if ((users?.n ?? 0) === 0) {
     await db.insert(s.users).values({
@@ -109,4 +112,87 @@ export async function seed(db: Db) {
     });
     console.info(`Created dev admin ${DEV_ADMIN.email} (password set in src/server/db/seed.ts or DEV_ADMIN_PASSWORD).`);
   }
+}
+
+const SONGS = [
+  { title: "Be Thou My Vision", author: "Traditional Irish", ccliNumber: "30639", defaultKey: "D", themes: ["hymn", "devotion"] },
+  { title: "In Christ Alone", author: "Keith Getty, Stuart Townend", ccliNumber: "3350395", defaultKey: "D", themes: ["gospel", "assurance"] },
+  { title: "Come Thou Fount", author: "Robert Robinson", ccliNumber: "108389", defaultKey: "D", themes: ["hymn", "grace"] },
+  { title: "Great Is Thy Faithfulness", author: "Thomas Chisholm", ccliNumber: "18723", defaultKey: "D", themes: ["hymn", "faithfulness"] },
+  { title: "Doxology", author: "Thomas Ken", ccliNumber: null, defaultKey: "G", themes: ["hymn", "benediction"] },
+  { title: "Behold Our God", author: "Jonathan Baird, Meghan Baird, Ryan Baird, Stephen Altrogge", ccliNumber: "5856906", defaultKey: "A", themes: ["majesty"] },
+];
+
+/** A Sunday template, a small song library and the next three Sundays (demo only). */
+async function seedPlanning(db: Db) {
+  const [existing] = await db.select({ n: count() }).from(s.songs);
+  if ((existing?.n ?? 0) > 0) return;
+  const songIds = await db.insert(s.songs).values(SONGS).returning({ id: s.songs.id, title: s.songs.title, key: s.songs.defaultKey });
+  const team = async (name: string) => (await db.select().from(s.teams).where(eq(s.teams.name, name)))[0] ?? null;
+  const worship = await team("Worship");
+  const kids = await team("Children's Ministry");
+  const hospitality = await team("Hospitality");
+  const tech = await team("Tech & Media");
+  const [template] = await db.insert(s.serviceTemplates).values({ name: "Sunday Morning", defaultTime: "10:30", description: "Our regular Sunday service." }).returning();
+  const items: { kind: "header" | "item" | "song"; title: string; durationMinutes?: number; teamId?: number | null; responsibleText?: string }[] = [
+    { kind: "header", title: "Gathering" },
+    { kind: "item", title: "Welcome & announcements", durationMinutes: 4, responsibleText: "Pastor" },
+    { kind: "song", title: "Song", durationMinutes: 4, teamId: worship?.id },
+    { kind: "song", title: "Song", durationMinutes: 4, teamId: worship?.id },
+    { kind: "item", title: "Scripture reading", durationMinutes: 3 },
+    { kind: "song", title: "Song", durationMinutes: 5, teamId: worship?.id },
+    { kind: "header", title: "The Word" },
+    { kind: "item", title: "Sermon", durationMinutes: 35, responsibleText: "Pastor" },
+    { kind: "header", title: "Response" },
+    { kind: "song", title: "Song", durationMinutes: 4, teamId: worship?.id },
+    { kind: "item", title: "Benediction", durationMinutes: 1, responsibleText: "Pastor" },
+  ];
+  await db.insert(s.serviceTemplateItems).values(items.map((it, i) => ({ ...it, templateId: template!.id, position: i })));
+  const positions = [
+    { teamId: worship?.id, name: "Vocals", quantity: 2 },
+    { teamId: worship?.id, name: "Guitar", quantity: 1 },
+    { teamId: kids?.id, name: "Nursery (0–2)", quantity: 2 },
+    { teamId: kids?.id, name: "Children's Church teacher", quantity: 1 },
+    { teamId: hospitality?.id, name: "Greeter", quantity: 2 },
+    { teamId: tech?.id, name: "Slides", quantity: 1 },
+  ];
+  await db.insert(s.serviceTemplatePositions).values(positions.map((p, i) => ({ ...p, teamId: p.teamId ?? null, templateId: template!.id, sortOrder: i })));
+
+  let sunday = addDays(today(), 1);
+  while (new Date(`${sunday}T00:00:00Z`).getUTCDay() !== 0) sunday = addDays(sunday, 1);
+  const roster = await db.select({ id: s.members.id, first: s.members.firstName, last: s.members.lastName }).from(s.members);
+  const person = (name: string) => roster.find((m) => `${m.first} ${m.last}` === name)?.id ?? null;
+  const fill: Record<string, string[]> = {
+    Vocals: ["Leah Harper"],
+    Guitar: ["Nathan Harper"],
+    "Nursery (0–2)": ["Maria Castillo"],
+    "Children's Church teacher": ["Beth Jensen"],
+    Greeter: ["Denise Brooks", "Grace Ellison"],
+    Slides: ["Thomas Fischer"],
+  };
+  for (let week = 0; week < 3; week++) {
+    const service = await createService(db, {
+      date: addDays(sunday, week * 7),
+      templateId: template!.id,
+      sermonTitle: ["The Good Shepherd", "The Door of the Sheep", "Life to the Full"][week],
+      scripture: ["John 10:1–6", "John 10:7–10", "John 10:11–18"][week],
+      seriesName: "I Am",
+    });
+    if (week > 0) continue; // leave later weeks for the scheduler to fill
+    const slots = await db.select().from(s.serviceAssignments).where(eq(s.serviceAssignments.serviceId, service.id));
+    const used = new Map<string, number>();
+    for (const slot of slots) {
+      const n = used.get(slot.positionName) ?? 0;
+      used.set(slot.positionName, n + 1);
+      const who = fill[slot.positionName]?.[n];
+      if (who) await db.update(s.serviceAssignments).set({ memberId: person(who), status: n === 0 ? "accepted" : "pending" }).where(eq(s.serviceAssignments.id, slot.id));
+    }
+    const songItems = await db.select().from(s.serviceItems).where(eq(s.serviceItems.serviceId, service.id));
+    let k = 0;
+    for (const item of songItems.filter((i) => i.kind === "song").sort((a, b) => a.position - b.position)) {
+      const song = songIds[k++ % songIds.length]!;
+      await db.update(s.serviceItems).set({ songId: song.id, title: song.title, songKey: song.key }).where(eq(s.serviceItems.id, item.id));
+    }
+  }
+  console.info("Loaded a demo service template, songs and the next three Sundays.");
 }
